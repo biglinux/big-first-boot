@@ -1,5 +1,15 @@
 #!/bin/bash
 
+# pacman -R refuses the whole list when one name is not installed.
+remove_installed() {
+    (($#)) || return 0
+    local installed
+    mapfile -t installed < <(pacman -Qq "$@" 2>/dev/null)
+    if ((${#installed[@]})); then
+        pacman -R --noconfirm "${installed[@]}"
+    fi
+}
+
 # Fix some slowdown in network
 # systemctl stop NetworkManager-wait-online
 # systemctl disable NetworkManager-wait-online
@@ -29,22 +39,22 @@ if [ ! -e "/livefs-pkgs.txt" ]; then
     if [ "$(uname -m)" = "x86_64" ];then
         vbox=$(lspci | grep -i "virtualbox")
         qemu=$(lspci | grep -i "virtio")
+        rm_vbox=() rm_spice=() rm_virt=()
         if [ -z "$vbox" ]; then
-            rm_vbox="virtualbox-guest-utils"
+            rm_vbox=(virtualbox-guest-utils)
         fi
 
         if [ -z "$qemu" ]; then
-            rm_spice="spice-vdagent spice-vdagent-autostart-kde"
-        fi
-        
-        if [ -z "$vbox" -a -z "$qemu" ];then
-            rm_virt="open-vm-tools qemu-guest-agent libdnet gdk-pixbuf-xlib uriparser libmspack xf86-input-vmmouse"
+            rm_spice=(spice-vdagent spice-vdagent-autostart-kde)
         fi
 
-        #pacman -R --noconfirm linux414-headers
-        pacman -R --noconfirm $rm_spice
-        pacman -R --noconfirm $rm_vbox
-        pacman -R --noconfirm $rm_virt
+        if [ -z "$vbox" ] && [ -z "$qemu" ]; then
+            rm_virt=(open-vm-tools qemu-guest-agent libdnet gdk-pixbuf-xlib uriparser libmspack xf86-input-vmmouse)
+        fi
+
+        remove_installed "${rm_spice[@]}"
+        remove_installed "${rm_vbox[@]}"
+        remove_installed "${rm_virt[@]}"
         pacman -R --noconfirm big-first-boot
     
         # Ativar render-menu-options
@@ -67,6 +77,6 @@ if [ ! -e "/livefs-pkgs.txt" ]; then
     echo "Defaults pwfeedback" | tee -a /etc/sudoers
     
     # Fix polkit error
-    rm /etc/pam.d/polkit-1
+    rm -f /etc/pam.d/polkit-1
 fi
 
