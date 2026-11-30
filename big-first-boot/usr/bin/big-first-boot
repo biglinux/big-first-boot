@@ -1,82 +1,27 @@
 #!/bin/bash
+# Prepares a system installed from the live image, then removes itself.
+# Every step runs even when an earlier one fails. A failed removal, or no
+# answer from systemd-detect-virt, leaves the unit enabled for the next boot.
 
-# pacman -R refuses the whole list when one name is not installed.
-remove_installed() {
-    (($#)) || return 0
-    local installed
-    mapfile -t installed < <(pacman -Qq "$@" 2>/dev/null)
-    if ((${#installed[@]})); then
-        pacman -R --noconfirm "${installed[@]}"
-    fi
-}
+# The live image enables this unit too.
+[ -e /livefs-pkgs.txt ] && exit 0
 
-# Fix some slowdown in network
-# systemctl stop NetworkManager-wait-online
-# systemctl disable NetworkManager-wait-online
+printf 'Defaults pwfeedback\n' >/etc/sudoers.d/10-pwfeedback
+chmod 0440 /etc/sudoers.d/10-pwfeedback
 
-if [ ! -e "/livefs-pkgs.txt" ]; then
+# Keep only the guest tools of the hypervisor this system runs on; on bare
+# metal systemd-detect-virt prints "none".
+virt=$(systemd-detect-virt)
+[ -n "$virt" ] || exit 0
+case $virt in
+oracle) unneeded="qemu-guest-agent spice-vdagent spice-vdagent-autostart-kde open-vm-tools libdnet libmspack uriparser" ;;
+kvm | qemu) unneeded="virtualbox-guest-utils open-vm-tools libdnet libmspack uriparser" ;;
+vmware) unneeded="virtualbox-guest-utils qemu-guest-agent spice-vdagent spice-vdagent-autostart-kde" ;;
+*) unneeded="virtualbox-guest-utils qemu-guest-agent spice-vdagent spice-vdagent-autostart-kde open-vm-tools libdnet libmspack uriparser" ;;
+esac
 
-    #Enable automatic update grub and configure timeshift
-     if [ "$(grep btrfs /etc/fstab)" != "" ]; then
-#         sed -i 's|^ *\bPathModified\b *=.*|PathModified=/run/timeshift/backup/timeshift-btrfs/snapshots|' /usr/lib/systemd/system/grub-btrfs.path
-#         systemctl reenable grub-btrfs.path
-#         systemctl start grub-btrfs
-
-        sed -i '/ExecStart=/s/.*/ExecStart=\/usr\/bin\/grub-btrfsd --syslog --timeshift-auto/' /usr/lib/systemd/system/grub-btrfsd.service
-        systemctl enable --now grub-btrfsd.service
-        
-        timeshift --btrfs
-        sed -i 's|"schedule_daily" : "false"|"schedule_daily" : "true"|g;s|"btrfs_mode" : "false"|"btrfs_mode" : "true"|g' /etc/timeshift/default.json
-        sed -i 's|"schedule_daily" : "false"|"schedule_daily" : "true"|g;s|"btrfs_mode" : "false"|"btrfs_mode" : "true"|g;s|"btrfs_use_qgroup" : "true"|"btrfs_use_qgroup" : "false"|g' /etc/timeshift/timeshift.json
-        timeshift --check
-        if [ "$(grep grub-btrfs /boot/grub/grub.cfg)" != "" ]; then
-            /etc/grub.d/41_snapshots-btrfs
-            update-grub
-        fi
-     fi
-    
-    # only in x86_64
-    if [ "$(uname -m)" = "x86_64" ];then
-        vbox=$(lspci | grep -i "virtualbox")
-        qemu=$(lspci | grep -i "virtio")
-        rm_vbox=() rm_spice=() rm_virt=()
-        if [ -z "$vbox" ]; then
-            rm_vbox=(virtualbox-guest-utils)
-        fi
-
-        if [ -z "$qemu" ]; then
-            rm_spice=(spice-vdagent spice-vdagent-autostart-kde)
-        fi
-
-        if [ -z "$vbox" ] && [ -z "$qemu" ]; then
-            rm_virt=(open-vm-tools qemu-guest-agent libdnet gdk-pixbuf-xlib uriparser libmspack xf86-input-vmmouse)
-        fi
-
-        remove_installed "${rm_spice[@]}"
-        remove_installed "${rm_vbox[@]}"
-        remove_installed "${rm_virt[@]}"
-        pacman -R --noconfirm big-first-boot
-    
-        # Ativar render-menu-options
-        # User
-        for user in $(awk -F':' '{ if ($3 >= 1000 && $1 != "nobody") print $1 }' /etc/passwd); do
-            if [ -e /home/"${user}"/.local/share/applications ];then
-                /usr/share/render-menu-options/render-menu-options.sh "/home/"${user}"/.local/share/applications/"
-            fi
-        done
-        # Nativos
-        /usr/share/render-menu-options/render-menu-options.sh '/usr/share/applications/'
-        # Flatpak
-        /usr/share/render-menu-options/render-menu-options.sh '/var/lib/flatpak/exports/share/applications'
-    
-    # only in ARM64
-    # elif [ "$(uname -m)" = "aarch64" ];then
-    fi
-    
-    # mostrar * ao digitar senha no terminal
-    echo "Defaults pwfeedback" | tee -a /etc/sudoers
-    
-    # Fix polkit error
-    rm -f /etc/pam.d/polkit-1
-fi
-
+# pacman -Qq prints only the names that are installed; -Ru keeps the ones
+# another package still needs.
+installed=$(pacman -Qq $unneeded 2>/dev/null)
+pacman -Ru --noconfirm $installed big-first-boot || exit 1
+rm -f /etc/systemd/system/multi-user.target.wants/big-first-boot.service

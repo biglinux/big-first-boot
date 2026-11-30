@@ -1,6 +1,0 @@
-3cf918272ffa5de195752d73f3da3e5e  DEBIAN/debian-binary
-d41d8cd98f00b204e9800998ecf8427e  DEBIAN/md5sums
-4561513e97f56b85a2883b30050c6ec3  DEBIAN/postinst
-ee25ff130d0171ef5c4285b8f7101af0  DEBIAN/control
-7726119fa81bbe64f1e718fe651a32c2  etc/systemd/system/big-first-boot.service
-71cd26c9f9d2bcafca6143a5d2e5c5a4  usr/bin/big-first-boot
