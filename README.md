@@ -17,7 +17,12 @@ At the first boot of an installed system, in this order:
    `qemu-guest-agent` and `spice-vdagent`, VMware keeps `open-vm-tools`. A
    computer that is not a virtual machine keeps none of them. A library another
    package still needs stays installed.
-3. Removes `big-first-boot` itself.
+3. Removes the Pamac description translations (`pamac-description-*`) that do
+   not match the system language (`LANG` in `/etc/locale.conf`). A translation
+   matches by language or by language and country: `fr_CA` keeps
+   `pamac-description-fr`, `pt_BR` keeps `pamac-description-pt-br`, `pt_PT`
+   and English keep none. `pamac-description-base` always stays.
+4. Removes `big-first-boot` itself.
 
 Every step runs even when an earlier one fails. A failed removal, or no answer
 from `systemd-detect-virt`, leaves the unit enabled, so the next boot tries
